@@ -12,7 +12,9 @@ data class WorkoutPlanItem(
     val exerciseSyncId: String = "",
     val exerciseId: Long = 0L,
     val targetSets: Int = 3,
-    val targetReps: Int = 10
+    val targetReps: Int = 10,
+    val restSeconds: Int = 90,
+    val setDurationSeconds: Int? = null
 )
 
 object WorkoutPlanJson {

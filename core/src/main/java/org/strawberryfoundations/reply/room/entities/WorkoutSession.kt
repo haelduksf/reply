@@ -104,6 +104,7 @@ data class WorkoutSession(
     @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
     @ColumnInfo(name = "plan_id") val planId: Long? = null,
     @ColumnInfo(name = "avg_heart_rate") val avgHeartRate: Int? = null,
+    @ColumnInfo(name = "max_heart_rate") val maxHeartRate: Int? = null,
     @ColumnInfo(name = "sync_id", defaultValue = "") val syncId: String = UUID.randomUUID().toString()
 ) {
     fun decodedSets(): List<WorkoutSet> = WorkoutSetJson.decode(setsHistory)

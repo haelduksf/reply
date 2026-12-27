@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.rounded.Archive
@@ -123,6 +124,7 @@ import org.strawberryfoundations.reply.core.util.hexToColor
 import org.strawberryfoundations.reply.room.entities.WorkoutPlan
 import org.strawberryfoundations.reply.room.entities.formatWeightValue
 import org.strawberryfoundations.reply.room.viewmodels.WorkoutPlanViewModel
+import org.strawberryfoundations.reply.ui.composable.PasteRoutineDialog
 import org.strawberryfoundations.reply.ui.composable.RoutineDialog
 import org.strawberryfoundations.reply.ui.composable.WeightStepper
 import org.strawberryfoundations.reply.ui.theme.customFont
@@ -271,6 +273,7 @@ fun TrainingView(
     var showCreateDialog by remember { mutableStateOf(false) }
     var showArchived by remember { mutableStateOf(false) }
     var showRoutineDialog by remember { mutableStateOf(false) }
+    var showPasteRoutineDialog by remember { mutableStateOf(false) }
     var editingPlan by remember { mutableStateOf<WorkoutPlan?>(null) }
 
     // Active Session State (show for both ACTIVE and PAUSED)
@@ -466,15 +469,15 @@ fun TrainingView(
             }
 
             // Routines horizontal section
-            if (exercises.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 2.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 2.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (exercises.isNotEmpty()) {
                     item(key = "add_routine_chip") {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -503,6 +506,33 @@ fun TrainingView(
                             }
                         }
                     }
+                }
+
+                item(key = "paste_routine_chip") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        onClick = { showPasteRoutineDialog = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentPaste,
+                                contentDescription = stringResource(R.string.paste_routine),
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.paste_routine),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
 
                     itemsIndexed(workoutPlans, key = { _, plan -> "plan_${plan.id}" }) { _, plan ->
                         val planItems = remember(plan.itemsJson) { plan.decodedItems() }
@@ -572,7 +602,6 @@ fun TrainingView(
                         }
                     }
                 }
-            }
 
             LazyRow(
                 modifier = Modifier
@@ -1465,6 +1494,15 @@ fun TrainingView(
                     }
                 },
                 onDismiss = { showRoutineDialog = false }
+            )
+        }
+
+        if (showPasteRoutineDialog) {
+            PasteRoutineDialog(
+                availableExercises = exercises,
+                defaultColorHex = defaultColorHex,
+                onImported = { showPasteRoutineDialog = false },
+                onDismiss = { showPasteRoutineDialog = false }
             )
         }
     }

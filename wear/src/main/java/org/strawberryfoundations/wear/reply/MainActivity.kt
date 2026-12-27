@@ -58,13 +58,20 @@ import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
 import kotlinx.coroutines.launch
 import org.strawberryfoundations.reply.core.AppSettings
+import org.strawberryfoundations.reply.core.QueuedExerciseStatus
 import org.strawberryfoundations.reply.core.SettingsDataStore
+import org.strawberryfoundations.reply.core.WorkoutQueueDataStore
+import org.strawberryfoundations.reply.core.WorkoutQueueTransitions
+import org.strawberryfoundations.reply.core.WorkoutSummaryData
+import org.strawberryfoundations.reply.core.buildWorkoutSummary
+import org.strawberryfoundations.reply.core.toCompletedWorkoutEntity
 import org.strawberryfoundations.reply.core.util.Cookie4Shape
 import org.strawberryfoundations.reply.room.entities.SessionStatus
-import org.strawberryfoundations.reply.room.entities.WorkoutPlan
 import org.strawberryfoundations.reply.room.entities.WorkoutSession
+import org.strawberryfoundations.reply.room.viewmodels.CompletedWorkoutViewModel
 import org.strawberryfoundations.reply.room.viewmodels.ExerciseViewModel
 import org.strawberryfoundations.reply.room.viewmodels.WorkoutSessionViewModel
+import org.strawberryfoundations.wear.reply.services.HealthServicesExerciseController
 import org.strawberryfoundations.wear.reply.services.WorkoutService
 import org.strawberryfoundations.wear.reply.ui.theme.AppTheme
 import org.strawberryfoundations.wear.reply.ui.views.ActiveExerciseScreen
@@ -73,8 +80,10 @@ import org.strawberryfoundations.wear.reply.ui.views.DeviceView
 import org.strawberryfoundations.wear.reply.ui.views.ExerciseDetail
 import org.strawberryfoundations.wear.reply.ui.views.ExerciseHistory
 import org.strawberryfoundations.wear.reply.ui.views.ExerciseStatistics
+import org.strawberryfoundations.wear.reply.ui.views.RecentWorkoutsScreen
 import org.strawberryfoundations.wear.reply.ui.views.SettingsView
 import org.strawberryfoundations.wear.reply.ui.views.TrainingView
+import org.strawberryfoundations.wear.reply.ui.views.WorkoutSummaryScreen
 
 data class DeepLinkTarget(
     val sessionId: Long = -1L,
@@ -89,7 +98,11 @@ class MainActivity : ComponentActivity() {
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { /* Gracefully degrade if permissions are denied */ }
+    ) { results ->
+        if (results.values.any { it }) {
+            WorkoutService.notifyHealthPermissionsGranted(applicationContext)
+        }
+    }
 
     companion object {
         const val EXTRA_SESSION_ID = "SESSION_ID"
@@ -141,16 +154,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestRuntimePermissionsIfNeeded() {
+        val hrPerm = HealthServicesExerciseController.heartRatePermission()
         val needed = buildList {
             if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
             ) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
-            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BODY_SENSORS)
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACTIVITY_RECOGNITION)
                 != PackageManager.PERMISSION_GRANTED
             ) {
-                add(Manifest.permission.BODY_SENSORS)
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, hrPerm)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(hrPerm)
             }
         }
         if (needed.isNotEmpty()) {
@@ -199,30 +218,107 @@ fun MainView(
     onDeepLinkConsumed: () -> Unit = {},
     viewModel: ExerciseViewModel = viewModel(),
     sessionViewModel: WorkoutSessionViewModel = viewModel(),
+    completedWorkoutViewModel: CompletedWorkoutViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val queueStore = remember(context) { WorkoutQueueDataStore(context) }
+    val persistedQueue by queueStore.activeQueueFlow.collectAsState(initial = null)
     val pagerState = rememberPagerState(initialPage = 1) { 3 }
     val navController = rememberSwipeDismissableNavController()
     val trainings by viewModel.trainings.collectAsState()
 
-    var activeRoutinePlan by remember { mutableStateOf<WorkoutPlan?>(null) }
-    var activeRoutineExerciseIds by remember { mutableStateOf<List<Long>>(emptyList()) }
-    var activeRoutineIndex by remember { mutableIntStateOf(0) }
+    var pendingSummary by remember { mutableStateOf<WorkoutSummaryData?>(null) }
 
-    fun launchExerciseSession(exerciseId: Long, planId: Long? = null) {
+    // Accumulate finished sessions for the current workout run so WorkoutSummary aggregates them
+    var finishedSessionsForRun by remember { mutableStateOf<List<WorkoutSession>>(emptyList()) }
+
+    fun launchExerciseSession(
+        exerciseId: Long,
+        planId: Long? = null,
+        targetSets: Int? = null,
+        previousSession: WorkoutSession? = null,
+        onInserted: (Long) -> Unit = {}
+    ) {
         val exercise = trainings.firstOrNull { it.id == exerciseId } ?: return
         val newSession = WorkoutSession(
             exerciseId = exercise.id,
             currentWeight = exercise.weight ?: 0.0,
+            totalSets = targetSets,
             status = SessionStatus.ACTIVE,
             planId = planId
         )
-        sessionViewModel.insert(newSession) { sessionId ->
+        sessionViewModel.startSessionReplacingActive(
+            newSession = newSession,
+            previousSession = previousSession
+        ) { sessionId ->
             WorkoutService.startService(context, newSession.copy(id = sessionId))
+            onInserted(sessionId)
         }
         navController.navigate("activeExercise/${exercise.id}") {
             popUpTo("main") { inclusive = false }
             launchSingleTop = true
+        }
+    }
+
+    fun finishRunAndShowSummary(
+        sessions: List<WorkoutSession>,
+        isCompletedAll: Boolean,
+        fallbackTitle: String
+    ) {
+        val queue = persistedQueue
+        val nonEmpty = sessions.filter { it.setsCompleted > 0 }
+        val endedAt = System.currentTimeMillis()
+        val avgHr = queue?.takeIf { it.hrCount > 0 }?.let { (it.hrSum.toDouble() / it.hrCount).toInt() }
+        val maxHr = queue?.hrMax?.takeIf { it > 0 }
+        val sessionExercises = nonEmpty.mapNotNull { s ->
+            trainings.firstOrNull { it.id == s.exerciseId }?.let { ex -> s to ex }
+        }
+        // Prefer the dominant unit among weighted sessions so a 0 kg stretch at the start of a
+        // routine doesn't mislabel a lb workout summary as kg.
+        val summaryWeightUnit = sessionExercises
+            .filter { (s, _) -> s.currentWeight > 0.0 }
+            .groupingBy { (_, ex) -> ex.weightUnit.ifBlank { "kg" } }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+            ?: sessionExercises.firstOrNull()?.second?.weightUnit?.ifBlank { "kg" }
+            ?: "kg"
+        val summary = buildWorkoutSummary(
+            title = queue?.planName ?: fallbackTitle,
+            isCompletedAll = isCompletedAll,
+            sessions = nonEmpty.ifEmpty { sessions },
+            totalExercises = queue?.items?.size ?: sessions.map { it.exerciseId }.distinct().size.coerceAtLeast(1),
+            weightUnit = summaryWeightUnit,
+            avgHeartRate = avgHr,
+            maxHeartRate = maxHr,
+            endedAtMs = endedAt,
+            fallbackStartedAtMs = queue?.startedAtMs ?: endedAt,
+            queueItems = queue?.items.orEmpty()
+        )
+        if (nonEmpty.isNotEmpty()) {
+            val startedAt = minOf(
+                queue?.startedAtMs ?: endedAt,
+                nonEmpty.minOf { it.startedAt }
+            )
+            completedWorkoutViewModel.insert(
+                summary.toCompletedWorkoutEntity(
+                    startedAtMs = startedAt,
+                    endedAtMs = endedAt,
+                    sessionIds = nonEmpty.map { it.id }
+                )
+            )
+        }
+        finishedSessionsForRun = emptyList()
+        scope.launch { queueStore.saveQueue(null) }
+        if (nonEmpty.isNotEmpty()) {
+            pendingSummary = summary
+            navController.navigate("workoutSummary") {
+                popUpTo("main") { inclusive = false }
+                launchSingleTop = true
+            }
+        } else {
+            navController.popBackStack("main", inclusive = false)
         }
     }
 
@@ -311,18 +407,52 @@ fun MainView(
                                     onActiveWorkoutClick = { exerciseId ->
                                         navController.navigate("activeExercise/$exerciseId")
                                     },
+                                    queuedRoutineLabel = persistedQueue
+                                        ?.takeIf { it.hasRemainingWork && it.planName != null }
+                                        ?.planName,
+                                    onResumeQueuedWorkout = persistedQueue
+                                        ?.takeIf { it.hasRemainingWork }
+                                        ?.let { q ->
+                                            q.activeItem?.let { item ->
+                                                {
+                                                    launchExerciseSession(
+                                                        exerciseId = item.exerciseId,
+                                                        planId = q.planId,
+                                                        targetSets = item.targetSets
+                                                    ) { sessionId ->
+                                                        scope.launch {
+                                                            queueStore.saveQueue(
+                                                                WorkoutQueueTransitions.attachSessionId(q, sessionId)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    onNavigateToRecentWorkouts = {
+                                        navController.navigate("recentWorkouts")
+                                    },
                                     onStartRoutine = { plan ->
-                                        val validIds = plan.decodedItems().mapNotNull { item ->
-                                            trainings.firstOrNull { ex ->
-                                                (item.exerciseSyncId.isNotBlank() && ex.syncId == item.exerciseSyncId) ||
-                                                    (item.exerciseId > 0L && ex.id == item.exerciseId)
-                                            }?.id
-                                        }.distinct()
-                                        if (validIds.isNotEmpty()) {
-                                            activeRoutinePlan = plan
-                                            activeRoutineExerciseIds = validIds
-                                            activeRoutineIndex = 0
-                                            launchExerciseSession(validIds.first(), planId = plan.id)
+                                        val queue = WorkoutQueueTransitions.fromPlan(
+                                            plan = plan,
+                                            exercises = trainings,
+                                            defaultRestSeconds = settings.defaultRestSeconds
+                                        )
+                                        val first = queue.activeItem
+                                        if (first != null) {
+                                            finishedSessionsForRun = emptyList()
+                                            scope.launch { queueStore.saveQueue(queue) }
+                                            launchExerciseSession(
+                                                exerciseId = first.exerciseId,
+                                                planId = plan.id,
+                                                targetSets = first.targetSets
+                                            ) { sessionId ->
+                                                scope.launch {
+                                                    queueStore.saveQueue(
+                                                        WorkoutQueueTransitions.attachSessionId(queue, sessionId)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 )
@@ -362,10 +492,20 @@ fun MainView(
                 ExerciseDetail(
                     exercise = exercise,
                     onStartTraining = { exerciseToStart ->
-                        activeRoutinePlan = null
-                        activeRoutineExerciseIds = emptyList()
-                        activeRoutineIndex = 0
-                        navController.navigate("activeExercise/${exerciseToStart.id}")
+                        finishedSessionsForRun = emptyList()
+                        val singleQueue = WorkoutQueueTransitions.fromSingleExercise(
+                            exerciseId = exerciseToStart.id,
+                            restSeconds = settings.defaultRestSeconds,
+                            setDurationSeconds = exerciseToStart.setDurationSeconds
+                        )
+                        scope.launch { queueStore.saveQueue(singleQueue) }
+                        launchExerciseSession(exerciseToStart.id) { sessionId ->
+                            scope.launch {
+                                queueStore.saveQueue(
+                                    WorkoutQueueTransitions.attachSessionId(singleQueue, sessionId)
+                                )
+                            }
+                        }
                     },
                     onTrainingDelete = {
                         navController.popBackStack("main", inclusive = false)
@@ -412,42 +552,196 @@ fun MainView(
                 val exerciseId = backStackEntry.arguments?.getLong("exerciseId") ?: return@composable
                 val settings = settingsState.value!!
 
-                val nextRoutineExerciseId = if (
-                    activeRoutinePlan != null &&
-                    activeRoutineExerciseIds.getOrNull(activeRoutineIndex) == exerciseId &&
-                    activeRoutineIndex + 1 < activeRoutineExerciseIds.size
-                ) {
-                    activeRoutineExerciseIds[activeRoutineIndex + 1]
-                } else {
-                    null
+                val queue = persistedQueue
+                val activeQueueItem = queue?.activeItem?.takeIf { it.exerciseId == exerciseId }
+                val nextQueueItem = queue?.takeIf { it.items.size > 1 }?.nextUpcomingItem()
+                val nextRoutineExerciseName = nextQueueItem?.let { next ->
+                    trainings.firstOrNull { it.id == next.exerciseId }?.name
                 }
-                val nextRoutineExerciseName = nextRoutineExerciseId?.let { nextId ->
-                    trainings.firstOrNull { it.id == nextId }?.name
+                val canDefer = queue != null && queue.items.indices.any { idx ->
+                    idx != queue.activeIndex &&
+                        (queue.items[idx].status == QueuedExerciseStatus.PENDING ||
+                            queue.items[idx].status == QueuedExerciseStatus.DEFERRED)
                 }
 
                 ActiveExerciseScreen(
                     exerciseId = exerciseId,
                     settings = settings,
-                    routineProgress = if (activeRoutinePlan != null && activeRoutineExerciseIds.isNotEmpty()) {
-                        (activeRoutineIndex + 1) to activeRoutineExerciseIds.size
+                    routineProgress = if (queue != null && queue.items.size > 1) {
+                        val done = queue.items.count {
+                            it.status == QueuedExerciseStatus.COMPLETED || it.status == QueuedExerciseStatus.DROPPED
+                        }
+                        (done + 1).coerceAtMost(queue.items.size) to queue.items.size
                     } else {
                         null
                     },
                     nextRoutineExerciseName = nextRoutineExerciseName,
-                    onAdvanceRoutine = if (nextRoutineExerciseId != null) {
-                        {
-                            val plan = activeRoutinePlan
-                            activeRoutineIndex += 1
-                            launchExerciseSession(nextRoutineExerciseId, planId = plan?.id)
+                    restDurationOverrideSeconds = activeQueueItem?.restSeconds,
+                    setDurationOverrideSeconds = activeQueueItem?.setDurationSeconds,
+                    targetSets = activeQueueItem?.targetSets,
+                    targetReps = activeQueueItem?.targetReps,
+                    onHeartRateSample = { bpm ->
+                        scope.launch {
+                            queueStore.recordHeartRateSample(bpm)
+                        }
+                    },
+                    onDeferExercise = if (canDefer && queue != null) {
+                        { closedSession ->
+                            if (closedSession != null && closedSession.setsCompleted > 0) {
+                                finishedSessionsForRun = finishedSessionsForRun + closedSession
+                            }
+                            val updated = WorkoutQueueTransitions.deferCurrent(queue)
+                            val nextItem = updated?.activeItem
+                            if (updated != null && nextItem != null) {
+                                scope.launch { queueStore.saveQueue(updated) }
+                                launchExerciseSession(
+                                    exerciseId = nextItem.exerciseId,
+                                    planId = updated.planId,
+                                    targetSets = nextItem.targetSets,
+                                    previousSession = closedSession
+                                ) { sessionId ->
+                                    scope.launch {
+                                        queueStore.saveQueue(
+                                            WorkoutQueueTransitions.attachSessionId(updated, sessionId)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     } else null,
+                    onDropExercise = if (queue != null && queue.items.size > 1) {
+                        { closedSession ->
+                            val updatedRun = if (closedSession != null && closedSession.setsCompleted > 0) {
+                                finishedSessionsForRun + closedSession
+                            } else {
+                                finishedSessionsForRun
+                            }
+                            finishedSessionsForRun = updatedRun
+                            val updated = WorkoutQueueTransitions.dropCurrent(queue)
+                            scope.launch { queueStore.saveQueue(updated) }
+                            val nextItem = updated.activeItem?.takeIf { updated.hasRemainingWork }
+                            if (nextItem != null) {
+                                launchExerciseSession(
+                                    exerciseId = nextItem.exerciseId,
+                                    planId = updated.planId,
+                                    targetSets = nextItem.targetSets,
+                                    previousSession = closedSession
+                                ) { sessionId ->
+                                    scope.launch {
+                                        queueStore.saveQueue(
+                                            WorkoutQueueTransitions.attachSessionId(updated, sessionId)
+                                        )
+                                    }
+                                }
+                            } else {
+                                val fallbackName = trainings.firstOrNull { it.id == exerciseId }?.name ?: "Workout"
+                                WorkoutService.stopService(context)
+                                finishRunAndShowSummary(
+                                    sessions = updatedRun,
+                                    isCompletedAll = false,
+                                    fallbackTitle = fallbackName
+                                )
+                            }
+                        }
+                    } else null,
+                    onJumpToQueueIndex = if (queue != null && queue.items.size > 1) {
+                        { targetIndex, closedSession ->
+                            if (closedSession != null && closedSession.setsCompleted > 0) {
+                                finishedSessionsForRun = finishedSessionsForRun + closedSession
+                            }
+                            val jumped = WorkoutQueueTransitions.jumpToIndex(queue, targetIndex)
+                            val targetItem = jumped.activeItem
+                            if (targetItem != null && jumped.activeIndex != queue.activeIndex) {
+                                scope.launch { queueStore.saveQueue(jumped) }
+                                launchExerciseSession(
+                                    exerciseId = targetItem.exerciseId,
+                                    planId = jumped.planId,
+                                    targetSets = targetItem.targetSets,
+                                    previousSession = closedSession
+                                ) { sessionId ->
+                                    scope.launch {
+                                        queueStore.saveQueue(
+                                            WorkoutQueueTransitions.attachSessionId(jumped, sessionId)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else null,
+                    onSessionFinished = { completedSession, advanceToNext ->
+                        val updatedRun = finishedSessionsForRun + completedSession
+                        finishedSessionsForRun = updatedRun
+                        val fallbackName = trainings.firstOrNull { it.id == exerciseId }?.name ?: "Workout"
+                        if (advanceToNext && nextQueueItem != null && queue != null) {
+                            val nextIdx = queue.items.indexOfFirst { it.queueItemId == nextQueueItem.queueItemId }
+                            val updatedQueue = if (nextIdx >= 0 && queue.activeIndex in queue.items.indices) {
+                                val mutable = queue.items.toMutableList()
+                                mutable[queue.activeIndex] = mutable[queue.activeIndex].copy(
+                                    status = if (completedSession.setsCompleted > 0) QueuedExerciseStatus.COMPLETED else QueuedExerciseStatus.DROPPED,
+                                    setsCompleted = completedSession.setsCompleted
+                                )
+                                mutable[nextIdx] = mutable[nextIdx].copy(status = QueuedExerciseStatus.ACTIVE)
+                                queue.copy(items = mutable, activeIndex = nextIdx)
+                            } else queue
+                            scope.launch { queueStore.saveQueue(updatedQueue) }
+                            launchExerciseSession(
+                                exerciseId = nextQueueItem.exerciseId,
+                                planId = queue.planId,
+                                targetSets = nextQueueItem.targetSets,
+                                previousSession = completedSession
+                            ) { sessionId ->
+                                scope.launch {
+                                    queueStore.saveQueue(
+                                        WorkoutQueueTransitions.attachSessionId(updatedQueue, sessionId)
+                                    )
+                                }
+                            }
+                        } else {
+                            val allDone = queue?.items?.all {
+                                it.exerciseId == exerciseId || it.status == QueuedExerciseStatus.COMPLETED
+                            } ?: true
+                            finishRunAndShowSummary(
+                                sessions = updatedRun,
+                                isCompletedAll = allDone && completedSession.setsCompleted > 0,
+                                fallbackTitle = fallbackName
+                            )
+                        }
+                    },
+                    autoCreateSession = false,
                     onComplete = {
-                        activeRoutinePlan = null
-                        activeRoutineExerciseIds = emptyList()
-                        activeRoutineIndex = 0
+                        scope.launch { queueStore.saveQueue(null) }
                         navController.popBackStack("main", inclusive = false)
                     }
                 )
+            }
+
+            // Navigation Route: recentWorkouts
+            composable(route = "recentWorkouts") {
+                RecentWorkoutsScreen(
+                    onOpenSummary = { summary ->
+                        pendingSummary = summary
+                        navController.navigate("workoutSummary")
+                    }
+                )
+            }
+
+            // Navigation Route: workoutSummary
+            composable(route = "workoutSummary") {
+                val summary = pendingSummary
+                if (summary != null) {
+                    WorkoutSummaryScreen(
+                        summary = summary,
+                        useHapticFeedback = settingsState.value?.useHapticFeedback ?: true,
+                        onDone = {
+                            pendingSummary = null
+                            navController.popBackStack("main", inclusive = false)
+                        }
+                    )
+                } else {
+                    LaunchedEffect(Unit) {
+                        navController.popBackStack("main", inclusive = false)
+                    }
+                }
             }
 
             // Navigation Route: changelog

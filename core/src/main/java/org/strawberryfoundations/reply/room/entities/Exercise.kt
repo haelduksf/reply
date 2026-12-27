@@ -69,6 +69,7 @@ data class Exercise(
     @ColumnInfo(name = "alt_name") val altName: String? = null,
     val weight: Double? = null,
     @ColumnInfo(name = "weight_unit") val weightUnit: String = "kg",
+    @ColumnInfo(name = "set_duration_seconds") val setDurationSeconds: Int? = null,
     val note: String = "",
     @ColumnInfo(name = "group") val group: ExerciseGroup = ExerciseGroup.OTHER,
     @ColumnInfo(name = "exercise_type", defaultValue = "WEIGHT_REPS")

@@ -6,22 +6,25 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import org.strawberryfoundations.reply.room.dao.CompletedWorkoutDao
 import org.strawberryfoundations.reply.room.dao.ExerciseDao
 import org.strawberryfoundations.reply.room.dao.WorkoutPlanDao
 import org.strawberryfoundations.reply.room.dao.WorkoutSessionDao
+import org.strawberryfoundations.reply.room.entities.CompletedWorkout
 import org.strawberryfoundations.reply.room.entities.Exercise
 import org.strawberryfoundations.reply.room.entities.WorkoutPlan
 import org.strawberryfoundations.reply.room.entities.WorkoutSession
 
 
 @Database(
-    entities = [Exercise::class, WorkoutSession::class, WorkoutPlan::class],
-    version = 8
+    entities = [Exercise::class, WorkoutSession::class, WorkoutPlan::class, CompletedWorkout::class],
+    version = 9
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trainingDao(): ExerciseDao
     abstract fun workoutSessionDao(): WorkoutSessionDao
     abstract fun workoutPlanDao(): WorkoutPlanDao
+    abstract fun completedWorkoutDao(): CompletedWorkoutDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -134,6 +137,37 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trainings ADD COLUMN set_duration_seconds INTEGER NULL")
+                db.execSQL("ALTER TABLE workout_sessions ADD COLUMN max_heart_rate INTEGER NULL")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS completed_workouts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        is_completed_all INTEGER NOT NULL,
+                        started_at_ms INTEGER NOT NULL,
+                        ended_at_ms INTEGER NOT NULL,
+                        duration_seconds INTEGER NOT NULL,
+                        exercises_completed INTEGER NOT NULL,
+                        total_exercises INTEGER NOT NULL,
+                        total_sets INTEGER NOT NULL,
+                        total_reps INTEGER NOT NULL,
+                        total_timed_seconds INTEGER NOT NULL,
+                        total_volume REAL NOT NULL,
+                        weight_unit TEXT NOT NULL,
+                        avg_heart_rate INTEGER NULL,
+                        max_heart_rate INTEGER NULL,
+                        session_ids_json TEXT NOT NULL DEFAULT '[]',
+                        updated_at INTEGER NOT NULL DEFAULT 0,
+                        deleted_at INTEGER NULL,
+                        sync_id TEXT NOT NULL DEFAULT ''
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_completed_workouts_ended_at_ms ON completed_workouts(ended_at_ms)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -146,7 +180,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build().also { INSTANCE = it }
             }

@@ -301,7 +301,8 @@ fun ExerciseStatistics(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     ExerciseProgressGraph(
-                        exerciseSessions = exerciseSessions
+                        exerciseSessions = exerciseSessions,
+                        weightUnit = weightUnit
                     )
                 }
             }
@@ -322,7 +323,8 @@ fun ExerciseStatistics(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     ExerciseVolumeGraph(
-                        exerciseSessions = exerciseSessions
+                        exerciseSessions = exerciseSessions,
+                        weightUnit = weightUnit
                     )
                 }
             }

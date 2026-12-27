@@ -316,6 +316,13 @@
     <string name="health_connect_unavailable">Health Connect ist auf diesem Gerät nicht installiert</string>
     <string name="health_connect_exported">%1$d Sessions nach Health Connect exportiert</string>
     <string name="health_connect_permission_denied">Health Connect-Berechtigung nicht erteilt</string>
+    <string name="health_connect_auto_export_title">Auto-Export bei Watch-Sync</string>
+    <string name="health_connect_auto_export_desc">Abgeschlossene Sessions bei Sync von der Uhr automatisch exportieren</string>
+    <string name="paste_routine">Routine einfügen</string>
+    <string name="paste_routine_hint">Workout-Text einfügen (z. B. \"Bankdrücken 3x8 60kg, Pause 90s\")</string>
+    <string name="paste_routine_preview">%1$s · %2$d Übungen</string>
+    <string name="paste_routine_import">Routine importieren</string>
+    <string name="paste_routine_empty">Noch keine Übungen erkannt</string>
     <string name="exercise_type_label">Übungstyp</string>
     <string name="duration_seconds_label">Dauer (Sek.)</string>
     <string name="distance_meters_label">Distanz (m)</string>

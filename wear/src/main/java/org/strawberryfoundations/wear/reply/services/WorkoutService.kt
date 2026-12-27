@@ -13,6 +13,7 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import androidx.wear.tiles.TileService
@@ -37,14 +38,33 @@ class WorkoutService : Service() {
     private val binder = WorkoutBinder()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var currentSessionId: Long? = null
+    private var currentExerciseGroup: ExerciseGroup? = null
+    private var currentIsPaused: Boolean = false
     private val dao by lazy { AppDatabase.getInstance(applicationContext).workoutSessionDao() }
     private val exerciseDao by lazy { AppDatabase.getInstance(applicationContext).trainingDao() }
+    private val healthServicesController by lazy { HealthServicesExerciseController(applicationContext) }
 
     companion object {
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "workout_service_channel"
+        private const val ACTION_HEALTH_PERMISSIONS_GRANTED = "HEALTH_PERMISSIONS_GRANTED"
+
+        private val _liveHeartRateBpm = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+        val liveHeartRateBpm: kotlinx.coroutines.flow.StateFlow<Int?> = _liveHeartRateBpm
+
+        @Volatile
+        private var lastAvgHeartRate: Int? = null
+
+        @Volatile
+        private var lastMaxHeartRate: Int? = null
+
+        fun averageHeartRate(): Int? = lastAvgHeartRate
+        fun maxHeartRate(): Int? = lastMaxHeartRate
 
         fun startService(context: Context, session: WorkoutSession) {
+            lastAvgHeartRate = null
+            lastMaxHeartRate = null
+            _liveHeartRateBpm.value = null
             val intent = Intent(context, WorkoutService::class.java).apply {
                 putExtra("SESSION_ID", session.id)
                 putExtra("EXERCISE_NAME", "Workout")
@@ -57,6 +77,13 @@ class WorkoutService : Service() {
             RestTimerAlarmHelper.cancelRestEndAlarm(context)
             context.stopService(Intent(context, WorkoutService::class.java))
             requestTileUpdate(context)
+        }
+
+        fun notifyHealthPermissionsGranted(context: Context) {
+            val intent = Intent(context, WorkoutService::class.java).apply {
+                action = ACTION_HEALTH_PERMISSIONS_GRANTED
+            }
+            runCatching { context.startService(intent) }
         }
 
         fun updateSession(context: Context, session: WorkoutSession) {
@@ -104,25 +131,47 @@ class WorkoutService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        scope.launch {
+            healthServicesController.currentBpm.collect { bpm ->
+                _liveHeartRateBpm.value = bpm
+                lastAvgHeartRate = healthServicesController.averageBpm()
+                lastMaxHeartRate = healthServicesController.maxBpm()
+            }
+        }
     }
 
-    private fun startForegroundSpecialUse(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
+    private fun startWorkoutForeground(notification: Notification) {
+        val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (healthServicesController.hasHealthForegroundPermission()) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+            } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
+            }
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            0
         }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundType)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_HEALTH_PERMISSIONS_GRANTED -> {
+                val sid = currentSessionId
+                if (sid != null) {
+                    scope.launch {
+                        startWorkoutForeground(createNotification(sid))
+                        healthServicesController.syncPausedState(
+                            paused = currentIsPaused,
+                            group = currentExerciseGroup
+                        )
+                    }
+                }
+            }
             "UPDATE_SESSION" -> {
                 val session = intent.toWorkoutSession()
                 if (session != null) {
+                    currentSessionId = session.id
+                    currentIsPaused = session.status == SessionStatus.PAUSED
                     updateOngoingActivity(session)
                 }
             }
@@ -130,10 +179,17 @@ class WorkoutService : Service() {
                 val sessionId = intent?.getLongExtra("SESSION_ID", -1L) ?: -1L
                 if (sessionId != -1L) {
                     currentSessionId = sessionId
-                    startForegroundSpecialUse(createNotification(sessionId))
+                    startWorkoutForeground(createNotification(sessionId))
                     scope.launch {
                         val session = dao.getSessionByIdOnce(sessionId)
                         val exercise = session?.let { s -> exerciseDao.getById(s.exerciseId) }
+                        currentExerciseGroup = exercise?.group
+                        currentIsPaused = session?.status == SessionStatus.PAUSED
+                        if (currentIsPaused) {
+                            healthServicesController.syncPausedState(paused = true, group = currentExerciseGroup)
+                        } else {
+                            healthServicesController.ensureStarted(currentExerciseGroup)
+                        }
                         val notificationManager = getSystemService(NotificationManager::class.java)
                         notificationManager.notify(
                             NOTIFICATION_ID,
@@ -149,6 +205,11 @@ class WorkoutService : Service() {
     private fun updateOngoingActivity(session: WorkoutSession) {
         scope.launch {
             val exercise = exerciseDao.getById(session.exerciseId)
+            currentExerciseGroup = exercise?.group
+            healthServicesController.syncPausedState(
+                paused = session.status == SessionStatus.PAUSED,
+                group = currentExerciseGroup
+            )
             val notification = createNotification(session.id, session, exercise)
             val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager.notify(NOTIFICATION_ID, notification)
@@ -294,6 +355,10 @@ class WorkoutService : Service() {
     }
 
     override fun onDestroy() {
+        lastAvgHeartRate = healthServicesController.averageBpm() ?: lastAvgHeartRate
+        lastMaxHeartRate = healthServicesController.maxBpm() ?: lastMaxHeartRate
+        healthServicesController.endIfOwned()
+        _liveHeartRateBpm.value = null
         scope.cancel()
         super.onDestroy()
     }

@@ -320,6 +320,13 @@
     <string name="health_connect_unavailable">Health Connect is not installed on this device</string>
     <string name="health_connect_exported">Exported %1$d sessions to Health Connect</string>
     <string name="health_connect_permission_denied">Health Connect permission not granted</string>
+    <string name="health_connect_auto_export_title">Auto-export on watch sync</string>
+    <string name="health_connect_auto_export_desc">Export completed sessions automatically when synced from watch</string>
+    <string name="paste_routine">Paste routine</string>
+    <string name="paste_routine_hint">Paste workout text (e.g. \"Bench Press 3x8 60kg, rest 90s\")</string>
+    <string name="paste_routine_preview">%1$s · %2$d exercises</string>
+    <string name="paste_routine_import">Import routine</string>
+    <string name="paste_routine_empty">No exercises detected yet</string>
     <string name="exercise_type_label">Exercise type</string>
     <string name="duration_seconds_label">Duration (sec)</string>
     <string name="distance_meters_label">Distance (m)</string>

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
@@ -113,6 +114,9 @@ fun TrainingView(
     onExerciseClick: (Long) -> Unit,
     onActiveWorkoutClick: (Long) -> Unit = {},
     onStartRoutine: (WorkoutPlan) -> Unit = {},
+    onResumeQueuedWorkout: (() -> Unit)? = null,
+    queuedRoutineLabel: String? = null,
+    onNavigateToRecentWorkouts: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -197,6 +201,7 @@ fun TrainingView(
             state = listState,
             contentPadding = paddingValues,
             modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // Title
             item {
@@ -320,6 +325,49 @@ fun TrainingView(
                 }
             }
 
+            // Resume queued routine banner (if queue persisted across process death without an active session)
+            if (currentSession == null && onResumeQueuedWorkout != null && queuedRoutineLabel != null) {
+                item(key = "resume_queued_banner") {
+                    Button(
+                        onClick = {
+                            if (settings.useHapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
+                            onResumeQueuedWorkout()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.queue_resume),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                text = queuedRoutineLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             // Routines section (synced from phone)
             if (plans.isNotEmpty()) {
                 item(key = "routines_header") {
@@ -401,6 +449,38 @@ fun TrainingView(
                             )
                         }
                     }
+                }
+            }
+
+            // Recent workouts shortcut (placed below routines, matching reply-wearos)
+            item(key = "recent_workouts_btn") {
+                Button(
+                    onClick = {
+                        if (settings.useHapticFeedback) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        onNavigateToRecentWorkouts()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.recent_workouts),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 

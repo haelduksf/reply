@@ -37,7 +37,8 @@ import org.strawberryfoundations.reply.room.entities.formatWeightValue
 
 @Composable
 fun ExerciseProgressGraph(
-    exerciseSessions: List<WorkoutSession>
+    exerciseSessions: List<WorkoutSession>,
+    weightUnit: String = "kg"
 ) {
     val completedSessions = exerciseSessions
         .filter { it.status == SessionStatus.COMPLETED }
@@ -230,7 +231,7 @@ fun ExerciseProgressGraph(
                     }
                 }
 
-                val yAxisLabel = "kg"
+                val yAxisLabel = weightUnit.ifBlank { "kg" }
                 val yLabelResult = textMeasurer.measure(
                     text = yAxisLabel,
                     style = TextStyle(

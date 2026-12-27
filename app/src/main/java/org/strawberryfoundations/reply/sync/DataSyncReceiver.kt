@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.strawberryfoundations.reply.R
+import org.strawberryfoundations.reply.health.HealthConnectManager
 import org.strawberryfoundations.reply.room.AppDatabase
 import java.io.InputStream
 
@@ -37,6 +38,10 @@ class DataSyncReceiver : WearableListenerService() {
                                         "DataSyncReceiver",
                                         "Applied ${applied.exercisesApplied} exercises and ${applied.sessionsApplied} sessions via channel"
                                     )
+                                    val exported = HealthConnectManager.exportCompletedSessionsIfEnabled(applicationContext)
+                                    if (exported > 0) {
+                                        Log.i("DataSyncReceiver", "Auto-exported $exported sessions to Health Connect")
+                                    }
                                 }
                             } catch (e: Exception) {
                                 Log.e("DataSyncReceiver", "Failed reading sync channel", e)
@@ -128,6 +133,12 @@ class DataSyncReceiver : WearableListenerService() {
                                             "DataSyncReceiver",
                                             "Successfully applied ${applied.exercisesApplied} exercises and ${applied.sessionsApplied} sessions from $source"
                                         )
+                                        if (path == "/db-sync-from-wearable") {
+                                            val exported = HealthConnectManager.exportCompletedSessionsIfEnabled(applicationContext)
+                                            if (exported > 0) {
+                                                Log.i("DataSyncReceiver", "Auto-exported $exported sessions to Health Connect")
+                                            }
+                                        }
                                     }
                                 } catch (e: Exception) {
                                     Log.e("DataSyncReceiver", "Failed to apply snapshot", e)

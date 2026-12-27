@@ -1,6 +1,5 @@
 package org.strawberryfoundations.wear.reply.services
 
-import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
@@ -31,6 +30,7 @@ class WearHeartRateMonitor(context: Context) {
     val currentBpm: StateFlow<Int?> = _currentBpm.asStateFlow()
 
     private val samples = mutableListOf<Double>()
+    private var maxSample: Int = 0
     private var isRegistered = false
 
     private val callback = object : MeasureCallback {
@@ -45,10 +45,12 @@ class WearHeartRateMonitor(context: Context) {
             val hrPoints = data.getData(DataType.HEART_RATE_BPM)
             val latest = hrPoints.lastOrNull()?.value ?: return
             if (latest > 25.0 && latest < 240.0) {
+                val bpm = latest.roundToInt()
                 synchronized(samples) {
                     samples.add(latest)
+                    if (bpm > maxSample) maxSample = bpm
                 }
-                _currentBpm.value = latest.roundToInt()
+                _currentBpm.value = bpm
             }
         }
     }
@@ -57,7 +59,7 @@ class WearHeartRateMonitor(context: Context) {
         if (isRegistered) return
         val hasPermission = ContextCompat.checkSelfPermission(
             appContext,
-            Manifest.permission.BODY_SENSORS
+            HealthServicesExerciseController.heartRatePermission()
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasPermission) return
 
@@ -82,5 +84,9 @@ class WearHeartRateMonitor(context: Context) {
 
     fun averageBpm(): Int? = synchronized(samples) {
         if (samples.isEmpty()) null else samples.average().roundToInt()
+    }
+
+    fun maxBpm(): Int? = synchronized(samples) {
+        maxSample.takeIf { it > 0 }
     }
 }

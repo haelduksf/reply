@@ -21,7 +21,9 @@ data class AppSettings(
     val autoStartRestTimer: Boolean = true,
     val autoSyncEnabled: Boolean = true,
     val autoUpdateExerciseWeight: Boolean = true,
-    val weeklyGoalSessions: Int = 3
+    val weeklyGoalSessions: Int = 3,
+    val keepScreenOnDuringWorkout: Boolean = false,
+    val healthConnectAutoExport: Boolean = true
 )
 
 object SettingsKeys {
@@ -34,6 +36,8 @@ object SettingsKeys {
     val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
     val AUTO_UPDATE_EXERCISE_WEIGHT = booleanPreferencesKey("auto_update_exercise_weight")
     val WEEKLY_GOAL_SESSIONS = intPreferencesKey("weekly_goal_sessions")
+    val KEEP_SCREEN_ON_DURING_WORKOUT = booleanPreferencesKey("keep_screen_on_during_workout")
+    val HEALTH_CONNECT_AUTO_EXPORT = booleanPreferencesKey("health_connect_auto_export")
 }
 
 val Context.dataStore by preferencesDataStore(name = "settings")
@@ -52,7 +56,9 @@ class SettingsDataStore(private val context: Context) {
             autoStartRestTimer = prefs[SettingsKeys.AUTO_START_REST_TIMER] ?: true,
             autoSyncEnabled = prefs[SettingsKeys.AUTO_SYNC_ENABLED] ?: true,
             autoUpdateExerciseWeight = prefs[SettingsKeys.AUTO_UPDATE_EXERCISE_WEIGHT] ?: true,
-            weeklyGoalSessions = (prefs[SettingsKeys.WEEKLY_GOAL_SESSIONS] ?: 3).coerceIn(1, 14)
+            weeklyGoalSessions = (prefs[SettingsKeys.WEEKLY_GOAL_SESSIONS] ?: 3).coerceIn(1, 14),
+            keepScreenOnDuringWorkout = prefs[SettingsKeys.KEEP_SCREEN_ON_DURING_WORKOUT] ?: false,
+            healthConnectAutoExport = prefs[SettingsKeys.HEALTH_CONNECT_AUTO_EXPORT] ?: true
         )
     }
 
@@ -70,7 +76,9 @@ class SettingsDataStore(private val context: Context) {
                 autoStartRestTimer = prefs[SettingsKeys.AUTO_START_REST_TIMER] ?: true,
                 autoSyncEnabled = prefs[SettingsKeys.AUTO_SYNC_ENABLED] ?: true,
                 autoUpdateExerciseWeight = prefs[SettingsKeys.AUTO_UPDATE_EXERCISE_WEIGHT] ?: true,
-                weeklyGoalSessions = (prefs[SettingsKeys.WEEKLY_GOAL_SESSIONS] ?: 3).coerceIn(1, 14)
+                weeklyGoalSessions = (prefs[SettingsKeys.WEEKLY_GOAL_SESSIONS] ?: 3).coerceIn(1, 14),
+                keepScreenOnDuringWorkout = prefs[SettingsKeys.KEEP_SCREEN_ON_DURING_WORKOUT] ?: false,
+                healthConnectAutoExport = prefs[SettingsKeys.HEALTH_CONNECT_AUTO_EXPORT] ?: true
             )
             val new = update(current)
             prefs[SettingsKeys.DYNAMIC_COLOR] = new.useDynamicColors
@@ -82,6 +90,8 @@ class SettingsDataStore(private val context: Context) {
             prefs[SettingsKeys.AUTO_SYNC_ENABLED] = new.autoSyncEnabled
             prefs[SettingsKeys.AUTO_UPDATE_EXERCISE_WEIGHT] = new.autoUpdateExerciseWeight
             prefs[SettingsKeys.WEEKLY_GOAL_SESSIONS] = new.weeklyGoalSessions.coerceIn(1, 14)
+            prefs[SettingsKeys.KEEP_SCREEN_ON_DURING_WORKOUT] = new.keepScreenOnDuringWorkout
+            prefs[SettingsKeys.HEALTH_CONNECT_AUTO_EXPORT] = new.healthConnectAutoExport
         }
     }
 }

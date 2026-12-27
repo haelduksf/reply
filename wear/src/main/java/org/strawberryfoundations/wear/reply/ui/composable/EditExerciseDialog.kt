@@ -103,6 +103,7 @@ fun EditExerciseDialog(
     var note by remember(exercise.id) { mutableStateOf(exercise.note) }
     var weight by remember(exercise.id) { mutableStateOf(exercise.weight) }
     var weightUnit by remember(exercise.id) { mutableStateOf(exercise.weightUnit.ifBlank { "kg" }) }
+    var setDurationSeconds by remember(exercise.id) { mutableStateOf(exercise.setDurationSeconds) }
     var selectedGroup by remember(exercise.id) { mutableStateOf(exercise.group) }
     var selectedColor by remember(exercise.id) {
         mutableStateOf(
@@ -173,6 +174,7 @@ fun EditExerciseDialog(
                                 note = note.trim(),
                                 weight = weight,
                                 weightUnit = weightUnit,
+                                setDurationSeconds = setDurationSeconds?.takeIf { it > 0 },
                                 group = selectedGroup,
                                 color = selectedColor,
                                 updatedAt = if (isNew) null else System.currentTimeMillis()
@@ -317,8 +319,12 @@ fun EditExerciseDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf("kg", "lbs").forEach { unitOption ->
-                                val selected = weightUnit.equals(unitOption, ignoreCase = true)
+                            listOf("kg", "lb").forEach { unitOption ->
+                                val selected = if (unitOption == "lb") {
+                                    weightUnit.startsWith("lb", ignoreCase = true)
+                                } else {
+                                    weightUnit.equals(unitOption, ignoreCase = true)
+                                }
                                 FilledTonalButton(
                                     onClick = {
                                         if (settings.useHapticFeedback) {
@@ -412,6 +418,77 @@ fun EditExerciseDialog(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Set timer (timed sets)
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.large)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.set_timer),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            FilledTonalIconButton(
+                                onClick = {
+                                    val next = ((setDurationSeconds ?: 0) - 15).coerceAtLeast(0)
+                                    setDurationSeconds = next.takeIf { it > 0 }
+                                    if (settings.useHapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                modifier = Modifier.size(40.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = AppColors.Negative.copy(alpha = 0.16f),
+                                    contentColor = AppColors.Negative
+                                )
+                            ) {
+                                Icon(
+                                    Icons.Filled.Remove,
+                                    contentDescription = "-15s",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Text(
+                                text = setDurationSeconds?.let { "${it}s" }
+                                    ?: stringResource(R.string.off_reps),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            FilledTonalIconButton(
+                                onClick = {
+                                    setDurationSeconds = (setDurationSeconds ?: 0) + 15
+                                    if (settings.useHapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                modifier = Modifier.size(40.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = AppColors.Positive.copy(alpha = 0.16f),
+                                    contentColor = AppColors.Positive
+                                )
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Add,
+                                    contentDescription = "+15s",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }

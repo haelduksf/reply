@@ -405,6 +405,32 @@ fun BackupSettingsSection(
     SettingsSectionDivider()
 
     SettingsItem(
+        icon = Icons.Rounded.AutoAwesome,
+        title = stringResource(R.string.health_connect_auto_export_title),
+        subtitle = stringResource(R.string.health_connect_auto_export_desc),
+        onClick = {
+            val newValue = !settings.healthConnectAutoExport
+            if (settings.useHapticFeedback && newValue) {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            }
+            onSettingsChange { copy(healthConnectAutoExport = newValue) }
+        },
+        trailingContent = {
+            Switch(
+                checked = settings.healthConnectAutoExport,
+                onCheckedChange = { checked ->
+                    if (settings.useHapticFeedback && checked) {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    }
+                    onSettingsChange { copy(healthConnectAutoExport = checked) }
+                }
+            )
+        }
+    )
+
+    SettingsSectionDivider()
+
+    SettingsItem(
         icon = Icons.Rounded.Download,
         title = stringResource(R.string.backup_import),
         subtitle = stringResource(R.string.backup_import_desc_with_trainings),

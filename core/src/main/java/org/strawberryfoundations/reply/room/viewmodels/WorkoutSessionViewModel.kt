@@ -65,6 +65,25 @@ class WorkoutSessionViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
+    /**
+     * Atomically updates an optional previous session (e.g. COMPLETED), cancels any remaining
+     * stale ACTIVE/PAUSED sessions, and inserts [newSession] so at most one session is active.
+     */
+    fun startSessionReplacingActive(
+        newSession: WorkoutSession,
+        previousSession: WorkoutSession? = null,
+        onComplete: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            if (previousSession != null) {
+                dao.update(previousSession)
+            }
+            dao.cancelAllActiveSessions()
+            val id = dao.insert(newSession)
+            onComplete(id)
+        }
+    }
+
     fun update(session: WorkoutSession) {
         viewModelScope.launch {
             dao.update(session)

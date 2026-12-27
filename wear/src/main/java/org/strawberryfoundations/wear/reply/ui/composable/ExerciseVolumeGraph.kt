@@ -39,7 +39,8 @@ import kotlin.math.roundToLong
 
 @Composable
 fun ExerciseVolumeGraph(
-    exerciseSessions: List<WorkoutSession>
+    exerciseSessions: List<WorkoutSession>,
+    weightUnit: String = "kg"
 ) {
     val completedSessions = exerciseSessions
         .filter { it.status == SessionStatus.COMPLETED }
@@ -241,7 +242,7 @@ fun ExerciseVolumeGraph(
                     }
                 }
 
-                val yAxisLabel = "kg"
+                val yAxisLabel = weightUnit.ifBlank { "kg" }
                 val yLabelResult = textMeasurer.measure(
                     text = yAxisLabel,
                     style = TextStyle(
