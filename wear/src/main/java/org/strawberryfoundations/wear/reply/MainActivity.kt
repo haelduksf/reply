@@ -71,6 +71,7 @@ import org.strawberryfoundations.reply.room.entities.WorkoutSession
 import org.strawberryfoundations.reply.room.viewmodels.CompletedWorkoutViewModel
 import org.strawberryfoundations.reply.room.viewmodels.ExerciseViewModel
 import org.strawberryfoundations.reply.room.viewmodels.WorkoutSessionViewModel
+import org.strawberryfoundations.reply.sync.AutoSyncManager
 import org.strawberryfoundations.wear.reply.services.HealthServicesExerciseController
 import org.strawberryfoundations.wear.reply.services.WorkoutService
 import org.strawberryfoundations.wear.reply.ui.theme.AppTheme
@@ -128,6 +129,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AutoSyncManager.flushPendingSyncIfNeeded(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {

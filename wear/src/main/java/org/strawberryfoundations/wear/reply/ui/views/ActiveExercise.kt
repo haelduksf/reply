@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
@@ -117,6 +118,7 @@ import org.strawberryfoundations.reply.core.QueuedExercise
 import org.strawberryfoundations.reply.core.QueuedExerciseStatus
 import org.strawberryfoundations.reply.core.WorkoutQueueDataStore
 import org.strawberryfoundations.reply.core.WorkoutQueueTransitions
+import org.strawberryfoundations.reply.core.stats.ProgressionAdvisor
 import org.strawberryfoundations.reply.room.entities.Exercise
 import org.strawberryfoundations.reply.room.entities.SessionStatus
 import org.strawberryfoundations.reply.room.entities.SetType
@@ -220,6 +222,14 @@ fun ActiveExerciseScreen(
             view.keepScreenOn = previous
         }
     }
+    val exerciseSessions by remember(exerciseId) {
+        sessionViewModel.getSessionsByExercise(exerciseId)
+    }.collectAsState(initial = emptyList())
+    val previousCompletedSessions = remember(exerciseSessions, activeSession?.id) {
+        exerciseSessions.filter {
+            it.status == SessionStatus.COMPLETED && it.deletedAt == null && it.id != activeSession?.id
+        }
+    }
 
     // Request health permissions (ACTIVITY_RECOGNITION + API-appropriate HR permission)
     val hrPermission = remember { HealthServicesExerciseController.heartRatePermission() }
@@ -317,6 +327,16 @@ fun ActiveExerciseScreen(
     val completedSetsCount = activeSession?.setsCompleted ?: 0
     val effectiveTargetSets = targetSets?.takeIf { it > 0 }
     val effectiveTargetReps = (targetReps ?: 10).coerceAtLeast(1)
+    val weightSuggestion = remember(exercise, previousCompletedSessions, settings.weightSteps, effectiveTargetReps) {
+        exercise?.let {
+            ProgressionAdvisor.suggestNextWeight(
+                exercise = it,
+                sessions = previousCompletedSessions,
+                weightSteps = settings.weightSteps,
+                targetReps = effectiveTargetReps
+            )
+        }
+    }
 
     val latestSession by rememberUpdatedState(activeSession)
     val latestWeight by rememberUpdatedState(currentWeight)
@@ -693,6 +713,8 @@ fun ActiveExerciseScreen(
                 when (page) {
                     0 -> {
                         val steps = remember(settings.weightSteps) { settings.weightSteps.sorted() }
+                        val suggestedWeight = weightSuggestion?.suggestedWeight
+                            ?.takeIf { currentWeight + 0.01 < it }
                         WeightAdjustPageContent(
                             currentWeight = currentWeight,
                             weightUnit = exercise.weightUnit,
@@ -700,6 +722,13 @@ fun ActiveExerciseScreen(
                             isTimedSet = isTimedExercise,
                             isResting = isResting,
                             gesturesEnabled = pagerState.currentPage == 0 && !anyDialogOpen,
+                            suggestedWeight = suggestedWeight,
+                            onApplySuggestedWeight = { suggested ->
+                                persistWeight(suggested)
+                                if (settings.useHapticFeedback) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                }
+                            },
                             onAdjustWeight = { delta ->
                                 persistWeight(currentWeight + delta)
                                 if (settings.useHapticFeedback) {
@@ -1418,6 +1447,8 @@ private fun WeightAdjustPageContent(
     isTimedSet: Boolean,
     isResting: Boolean,
     gesturesEnabled: Boolean,
+    suggestedWeight: Double? = null,
+    onApplySuggestedWeight: (Double) -> Unit = {},
     onAdjustWeight: (Double) -> Unit,
     onPrimaryAction: (withHaptic: Boolean) -> Unit
 ) {
@@ -1447,6 +1478,33 @@ private fun WeightAdjustPageContent(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (suggestedWeight != null && !isTimedSet) {
+                TightPillButton(
+                    onClick = { onApplySuggestedWeight(suggestedWeight) },
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.progression_suggest_pill,
+                            formatWeightValue(suggestedWeight),
+                            weightUnit
+                        ),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(2.dp))
 
