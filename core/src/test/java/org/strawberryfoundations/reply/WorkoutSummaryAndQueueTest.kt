@@ -134,4 +134,49 @@ class WorkoutSummaryAndQueueTest {
         assertTrue(feed.first().summary.title.contains("Bench Press"))
         assertEquals(160, feed.first().summary.maxHeartRate)
     }
+
+    @Test
+    fun legacyFeedUsesDominantWeightedUnitAndDurationFallback() {
+        val stretch = WorkoutSession(
+            id = 10L,
+            exerciseId = 100L,
+            startedAt = 1_000L,
+            endedAt = 31_000L,
+            elapsedSeconds = 0L,
+            status = SessionStatus.COMPLETED,
+            currentWeight = 0.0,
+            setsCompleted = 1,
+            setsHistory = WorkoutSetJson.encode(listOf(WorkoutSet(1, 0.0, 0, durationSeconds = 30)))
+        )
+        val press1 = WorkoutSession(
+            id = 11L,
+            exerciseId = 101L,
+            startedAt = 60_000L,
+            endedAt = 180_000L,
+            status = SessionStatus.COMPLETED,
+            currentWeight = 50.0,
+            setsCompleted = 1,
+            setsHistory = WorkoutSetJson.encode(listOf(WorkoutSet(1, 50.0, 10)))
+        )
+        val exercisesById = mapOf(
+            100L to Exercise(id = 100L, name = "Shoulder Stretch", weightUnit = "kg"),
+            101L to Exercise(id = 101L, name = "Bench Press", weightUnit = "lb")
+        )
+
+        val mixedFeed = buildRecentWorkoutsFeed(
+            savedWorkouts = emptyList(),
+            allSessions = listOf(stretch, press1),
+            exercisesById = exercisesById
+        )
+        assertEquals(1, mixedFeed.size)
+        assertEquals("lb", mixedFeed.first().summary.weightUnit)
+
+        val singleZeroElapsedFeed = buildRecentWorkoutsFeed(
+            savedWorkouts = emptyList(),
+            allSessions = listOf(stretch),
+            exercisesById = exercisesById
+        )
+        assertEquals(1, singleZeroElapsedFeed.size)
+        assertEquals(30L, singleZeroElapsedFeed.first().summary.durationSeconds)
+    }
 }

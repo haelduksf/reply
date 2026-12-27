@@ -49,7 +49,7 @@ class RoutineTextParserTest {
         assertEquals("Squat", parsed.exercises[3].name)
         assertEquals(4, parsed.exercises[3].targetSets)
         assertEquals(100.0, parsed.exercises[3].weight!!, 0.01)
-        assertEquals("lbs", parsed.exercises[3].weightUnit)
+        assertEquals("lb", parsed.exercises[3].weightUnit)
         assertEquals(ExerciseGroup.LEGS, parsed.exercises[3].group)
 
         assertEquals("Treadmill Run", parsed.exercises[4].name)
@@ -136,5 +136,29 @@ class RoutineTextParserTest {
         assertEquals(2, parsed.exercises[0].targetSets)
         assertEquals(60, parsed.exercises[0].setDurationSeconds)
         assertEquals(ExerciseType.TIME_BASED, parsed.exercises[0].exerciseType)
+    }
+
+    @Test
+    fun classifiesStrengthRowsAsUpperBodyAndRowingAsCardio() {
+        val text = """
+            Pull Day
+            Barbell Row 3x10 135lbs
+            Seated Cable Row 3x12 90lb
+            Rowing Machine 15m
+        """.trimIndent()
+
+        val parsed = RoutineTextParser.parse(text)
+        assertEquals(3, parsed.exercises.size)
+
+        assertEquals(ExerciseGroup.UPPER_BODY, parsed.exercises[0].group)
+        assertEquals(ExerciseType.WEIGHT_REPS, parsed.exercises[0].exerciseType)
+        assertEquals("lb", parsed.exercises[0].weightUnit)
+
+        assertEquals(ExerciseGroup.UPPER_BODY, parsed.exercises[1].group)
+        assertEquals(ExerciseType.WEIGHT_REPS, parsed.exercises[1].exerciseType)
+        assertEquals("lb", parsed.exercises[1].weightUnit)
+
+        assertEquals(ExerciseGroup.CARDIO, parsed.exercises[2].group)
+        assertEquals(ExerciseType.CARDIO, parsed.exercises[2].exerciseType)
     }
 }

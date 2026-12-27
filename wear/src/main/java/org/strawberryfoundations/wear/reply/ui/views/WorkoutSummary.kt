@@ -55,8 +55,8 @@ fun WorkoutSummaryScreen(
     onDone: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val hasCompletedSets = summary.totalSets > 0
-    val headerText = if (summary.isCompletedAll || hasCompletedSets) {
+    val isComplete = summary.isCompletedAll
+    val headerText = if (isComplete) {
         stringResource(R.string.workout_complete)
     } else {
         stringResource(R.string.workout_ended)
@@ -111,9 +111,9 @@ fun WorkoutSummaryScreen(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = if (hasCompletedSets) Icons.Rounded.CheckCircle else Icons.Rounded.Flag,
+                        imageVector = if (isComplete) Icons.Rounded.CheckCircle else Icons.Rounded.Flag,
                         contentDescription = null,
-                        tint = if (hasCompletedSets) Color(0xFF66BB6A) else MaterialTheme.colorScheme.primary,
+                        tint = if (isComplete) Color(0xFF66BB6A) else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
@@ -121,7 +121,7 @@ fun WorkoutSummaryScreen(
                         text = headerText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (hasCompletedSets) Color(0xFF66BB6A) else MaterialTheme.colorScheme.primary,
+                        color = if (isComplete) Color(0xFF66BB6A) else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -133,21 +133,17 @@ object HealthConnectManager {
         val mapping = resolveExerciseTypeMapping(exercise)
         val sets = session.decodedSets()
 
-        val segments = if (sets.isNotEmpty()) {
-            val spanMs = (endInstant.toEpochMilli() - startInstant.toEpochMilli())
-                .coerceAtLeast(sets.size * 1000L)
-            val stepMs = (spanMs / sets.size).coerceAtLeast(1000L)
+        val totalMs = endInstant.toEpochMilli() - startInstant.toEpochMilli()
+        val segments = if (sets.isNotEmpty() && totalMs >= sets.size * 1000L) {
+            val startMs = startInstant.toEpochMilli()
+            val endMs = endInstant.toEpochMilli()
+            val stepMs = totalMs / sets.size
             sets.mapIndexed { idx, set ->
-                val segStart = Instant.ofEpochMilli(
-                    (startInstant.toEpochMilli() + idx * stepMs)
-                        .coerceAtMost(endInstant.toEpochMilli() - 1000L)
-                )
-                val segEnd = Instant.ofEpochMilli(
-                    (segStart.toEpochMilli() + stepMs).coerceAtMost(endInstant.toEpochMilli())
-                )
+                val segStartMs = startMs + idx * stepMs
+                val segEndMs = if (idx == sets.lastIndex) endMs else startMs + (idx + 1) * stepMs
                 ExerciseSegment(
-                    startTime = segStart,
-                    endTime = if (segEnd.isAfter(segStart)) segEnd else segStart.plusSeconds(1),
+                    startTime = Instant.ofEpochMilli(segStartMs),
+                    endTime = Instant.ofEpochMilli(segEndMs),
                     segmentType = mapping.segmentType,
                     repetitions = set.reps.coerceAtLeast(0)
                 )
@@ -308,7 +304,7 @@ object HealthConnectManager {
             ExerciseSegment.EXERCISE_SEGMENT_TYPE_LAT_PULL_DOWN
         name.containsAny("pull-up", "pullup", "pull up", "chin-up", "chinup", "chin up") ->
             ExerciseSegment.EXERCISE_SEGMENT_TYPE_PULL_UP
-        name.containsAny("row") ->
+        rowWordRegex.containsMatchIn(name) ->
             ExerciseSegment.EXERCISE_SEGMENT_TYPE_DUMBBELL_ROW
         name.containsAny("lateral raise", "side raise") ->
             ExerciseSegment.EXERCISE_SEGMENT_TYPE_LATERAL_RAISE
@@ -335,6 +331,8 @@ object HealthConnectManager {
         else ->
             ExerciseSegment.EXERCISE_SEGMENT_TYPE_OTHER_WORKOUT
     }
+
+    private val rowWordRegex = Regex("""\brows?\b""")
 
     private fun String.containsAny(vararg keywords: String): Boolean =
         keywords.any { contains(it) }

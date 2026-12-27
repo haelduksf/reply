@@ -68,7 +68,6 @@ import org.strawberryfoundations.reply.core.AppSettings
 import org.strawberryfoundations.reply.core.stats.WorkoutStats
 import org.strawberryfoundations.reply.core.util.Cookie9Shape
 import org.strawberryfoundations.reply.room.entities.Exercise
-import org.strawberryfoundations.reply.room.entities.SessionStatus
 import org.strawberryfoundations.reply.room.entities.WorkoutSession
 import org.strawberryfoundations.reply.room.entities.formatWeight
 import org.strawberryfoundations.reply.room.entities.getExerciseGroupEmoji
@@ -123,17 +122,6 @@ fun ExerciseDetail(
                 onClick = {
                     if (settings.useHapticFeedback) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                    val newSession = WorkoutSession(
-                        exerciseId = exercise.id,
-                        currentWeight = exercise.weight ?: 0.0,
-                        status = SessionStatus.ACTIVE
-                    )
-                    sessionViewModel.insert(newSession) { sessionId ->
-                        WorkoutService.startService(
-                            context,
-                            newSession.copy(id = sessionId)
-                        )
                     }
                     onStartTraining(exercise)
                 },

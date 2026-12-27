@@ -49,16 +49,14 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
-import kotlinx.serialization.json.Json
 import org.strawberryfoundations.material.symbols.MaterialSymbols
 import org.strawberryfoundations.material.symbols.default.Check
 import org.strawberryfoundations.reply.core.RecentWorkoutItem
-import org.strawberryfoundations.reply.core.WorkoutSummaryData
 import org.strawberryfoundations.reply.core.buildRecentWorkoutsFeed
 import org.strawberryfoundations.reply.core.formatSummaryDuration
 import org.strawberryfoundations.reply.core.formatSummaryVolume
 import org.strawberryfoundations.reply.room.entities.Exercise
-import org.strawberryfoundations.reply.room.entities.WorkoutSet
+import org.strawberryfoundations.reply.room.entities.WorkoutSetJson
 import org.strawberryfoundations.reply.room.viewmodels.CompletedWorkoutViewModel
 import org.strawberryfoundations.reply.room.viewmodels.ExerciseViewModel
 import org.strawberryfoundations.reply.room.viewmodels.WorkoutSessionViewModel
@@ -67,14 +65,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val recentDetailJson = Json { ignoreUnknownKeys = true }
-
 @Composable
 fun RecentWorkoutsScreen(
     completedWorkoutViewModel: CompletedWorkoutViewModel = viewModel(),
     sessionViewModel: WorkoutSessionViewModel = viewModel(),
-    exerciseViewModel: ExerciseViewModel = viewModel(),
-    @Suppress("UNUSED_PARAMETER") onOpenSummary: (WorkoutSummaryData) -> Unit = {}
+    exerciseViewModel: ExerciseViewModel = viewModel()
 ) {
     val savedWorkouts by completedWorkoutViewModel.workouts.collectAsState()
     val allSessions by sessionViewModel.allSessions.collectAsState()
@@ -456,11 +451,7 @@ private fun CompletedWorkoutDetailContent(
                     val exerciseName = exercise?.name ?: "#${session.exerciseId}"
                     val weightUnit = exercise?.weightUnit ?: summary.weightUnit
                     val sets = remember(session.setsHistory) {
-                        try {
-                            recentDetailJson.decodeFromString<List<WorkoutSet>>(session.setsHistory)
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
+                        WorkoutSetJson.decode(session.setsHistory)
                     }
                     val setsBreakdown = if (sets.isNotEmpty()) {
                         sets.joinToString(", ") { set ->

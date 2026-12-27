@@ -77,4 +77,39 @@ class HealthConnectManagerTest {
         assertTrue(record.notes!!.contains("Avg HR: 132 bpm"))
         assertTrue(record.notes!!.contains("Max HR: 158 bpm"))
     }
+
+    @Test
+    fun omitsOverlappingSegmentsForVeryShortSessionsAndUsesWordBoundaryForRow() {
+        val narrowPushup = Exercise(id = 10L, name = "Narrow Grip Push-up", group = ExerciseGroup.UPPER_BODY)
+        val narrowMap = HealthConnectManager.resolveExerciseTypeMapping(narrowPushup)
+        assertEquals(ExerciseSegment.EXERCISE_SEGMENT_TYPE_WEIGHTLIFTING, narrowMap.segmentType)
+
+        val row = Exercise(id = 11L, name = "Dumbbell Row", group = ExerciseGroup.UPPER_BODY)
+        val rowMap = HealthConnectManager.resolveExerciseTypeMapping(row)
+        assertEquals(ExerciseSegment.EXERCISE_SEGMENT_TYPE_DUMBBELL_ROW, rowMap.segmentType)
+
+        val fastSession = WorkoutSession(
+            id = 12L,
+            exerciseId = 11L,
+            startedAt = 1_700_000_000_000L,
+            endedAt = 1_700_000_002_000L,
+            status = SessionStatus.COMPLETED,
+            currentWeight = 20.0,
+            setsCompleted = 3,
+            setsHistory = WorkoutSetJson.encode(
+                listOf(
+                    WorkoutSet(1, 20.0, 10),
+                    WorkoutSet(2, 20.0, 10),
+                    WorkoutSet(3, 20.0, 10)
+                )
+            ),
+            syncId = "fast-sync-id"
+        )
+        val fastRecord = HealthConnectManager.buildExerciseSessionRecord(
+            session = fastSession,
+            exercise = row,
+            zone = ZoneOffset.UTC
+        )
+        assertTrue(fastRecord.segments.isEmpty())
+    }
 }

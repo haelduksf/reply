@@ -362,6 +362,25 @@ class WorkoutQueueDataStore(private val context: Context) {
         }
     }
 
+    /**
+     * Atomically transforms the persisted queue while preserving live heart-rate accumulators
+     * that may have been recorded concurrently by [recordHeartRateSample].
+     */
+    suspend fun updateQueue(transform: (ActiveWorkoutQueue) -> ActiveWorkoutQueue) {
+        context.dataStore.edit { prefs ->
+            val raw = prefs[WorkoutQueueKeys.ACTIVE_QUEUE_JSON] ?: return@edit
+            val current = runCatching { json.decodeFromString<ActiveWorkoutQueue>(raw) }.getOrNull()
+                ?: return@edit
+            val transformed = transform(current)
+            val merged = transformed.copy(
+                hrSum = maxOf(current.hrSum, transformed.hrSum),
+                hrCount = maxOf(current.hrCount, transformed.hrCount),
+                hrMax = maxOf(current.hrMax, transformed.hrMax)
+            )
+            prefs[WorkoutQueueKeys.ACTIVE_QUEUE_JSON] = json.encodeToString(merged)
+        }
+    }
+
     suspend fun persistHeartRateStats(hrSum: Long, hrCount: Int, hrMax: Int) {
         context.dataStore.edit { prefs ->
             val raw = prefs[WorkoutQueueKeys.ACTIVE_QUEUE_JSON] ?: return@edit

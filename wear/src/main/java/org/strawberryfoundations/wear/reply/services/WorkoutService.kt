@@ -100,7 +100,7 @@ class WorkoutService : Service() {
                 putExtra("REST_TIMER_SECONDS", session.restTimerSeconds)
                 putExtra("IS_RESTING", session.isResting)
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
             requestTileUpdate(context)
         }
 
@@ -159,7 +159,15 @@ class WorkoutService : Service() {
                 val sid = currentSessionId
                 if (sid != null) {
                     scope.launch {
-                        startWorkoutForeground(createNotification(sid))
+                        val session = dao.getSessionByIdOnce(sid)
+                        val exercise = session?.let { s -> exerciseDao.getById(s.exerciseId) }
+                        if (exercise != null) {
+                            currentExerciseGroup = exercise.group
+                        }
+                        if (session != null) {
+                            currentIsPaused = session.status == SessionStatus.PAUSED
+                        }
+                        startWorkoutForeground(createNotification(sid, session, exercise))
                         healthServicesController.syncPausedState(
                             paused = currentIsPaused,
                             group = currentExerciseGroup
@@ -230,11 +238,13 @@ class WorkoutService : Service() {
 
         if (sessionId == -1L || exerciseId == -1L || startedAt == -1L) return null
 
+        val status = runCatching { SessionStatus.valueOf(statusName) }.getOrNull() ?: return null
+
         return WorkoutSession(
             id = sessionId,
             exerciseId = exerciseId,
             startedAt = startedAt,
-            status = SessionStatus.valueOf(statusName),
+            status = status,
             currentWeight = currentWeight,
             setsCompleted = setsCompleted,
             totalSets = totalSetsRaw.takeIf { it > 0 },

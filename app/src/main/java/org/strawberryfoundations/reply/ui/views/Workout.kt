@@ -534,74 +534,74 @@ fun TrainingView(
                     }
                 }
 
-                    itemsIndexed(workoutPlans, key = { _, plan -> "plan_${plan.id}" }) { _, plan ->
-                        val planItems = remember(plan.itemsJson) { plan.decodedItems() }
-                        val resolvedExercises = remember(planItems, exercises) {
-                            planItems.mapNotNull { item ->
-                                exercises.firstOrNull {
-                                    (item.exerciseSyncId.isNotBlank() && it.syncId == item.exerciseSyncId) ||
-                                        it.id == item.exerciseId
-                                }
+                itemsIndexed(workoutPlans, key = { _, plan -> "plan_${plan.id}" }) { _, plan ->
+                    val planItems = remember(plan.itemsJson) { plan.decodedItems() }
+                    val resolvedExercises = remember(planItems, exercises) {
+                        planItems.mapNotNull { item ->
+                            exercises.firstOrNull {
+                                (item.exerciseSyncId.isNotBlank() && it.syncId == item.exerciseSyncId) ||
+                                    it.id == item.exerciseId
                             }
                         }
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            onClick = {
-                                if (resolvedExercises.isNotEmpty()) {
-                                    val started = SessionManager.startRoutine(context, plan, resolvedExercises)
-                                    if (started != null) {
-                                        onActiveSessionClick(started.id)
-                                    }
-                                } else {
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        onClick = {
+                            if (resolvedExercises.isNotEmpty()) {
+                                val started = SessionManager.startRoutine(context, plan, resolvedExercises)
+                                if (started != null) {
+                                    onActiveSessionClick(started.id)
+                                }
+                            } else {
+                                editingPlan = plan
+                                showRoutineDialog = true
+                            }
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(R.string.quick_start),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = plan.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.routine_exercises_count, resolvedExercises.size),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
                                     editingPlan = plan
                                     showRoutineDialog = true
-                                }
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                },
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(R.string.quick_start),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = stringResource(R.string.edit_routine),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Column {
-                                    Text(
-                                        text = plan.name,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.routine_exercises_count, resolvedExercises.size),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        editingPlan = plan
-                                        showRoutineDialog = true
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = stringResource(R.string.edit_routine),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
                             }
                         }
                     }
                 }
+            }
 
             LazyRow(
                 modifier = Modifier

@@ -131,17 +131,30 @@ fun buildRecentWorkoutsFeed(
             }
             val startedAtMs = group.minOf { it.startedAt }
             val endedAtMs = group.maxOf { it.endedAt ?: (it.startedAt + it.elapsedSeconds * 1000L) }
+            val dominantWeightUnit = group
+                .filter { it.currentWeight > 0.0 }
+                .mapNotNull { exercisesById[it.exerciseId]?.weightUnit?.ifBlank { "kg" } }
+                .groupingBy { it }
+                .eachCount()
+                .maxByOrNull { it.value }
+                ?.key
+                ?: firstExercise?.weightUnit?.ifBlank { "kg" }
+                ?: "kg"
             val summary = buildWorkoutSummary(
                 title = title,
                 isCompletedAll = true,
                 sessions = group,
                 totalExercises = distinctExerciseIds.size,
-                weightUnit = firstExercise?.weightUnit ?: "kg",
+                weightUnit = dominantWeightUnit,
                 avgHeartRate = null,
                 maxHeartRate = null,
                 endedAtMs = endedAtMs,
                 fallbackStartedAtMs = startedAtMs,
-                overrideDurationSeconds = if (group.size == 1) first.elapsedSeconds else null
+                overrideDurationSeconds = if (group.size == 1 && first.elapsedSeconds > 0L) {
+                    first.elapsedSeconds
+                } else {
+                    null
+                }
             )
             result.add(
                 RecentWorkoutItem(

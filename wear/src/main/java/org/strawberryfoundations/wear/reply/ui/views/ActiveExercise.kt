@@ -208,6 +208,7 @@ fun ActiveExerciseScreen(
     var showRepsDialog by remember { mutableStateOf(false) }
     var showStopDialog by remember { mutableStateOf(false) }
     var showDropDialog by remember { mutableStateOf(false) }
+    var isFinishingSession by remember(activeSession?.id) { mutableStateOf(false) }
 
     // Keep screen awake when enabled in settings
     DisposableEffect(view, settings.keepScreenOnDuringWorkout) {
@@ -368,6 +369,8 @@ fun ActiveExerciseScreen(
     }
 
     fun finishCurrentSession(advanceToNext: Boolean) {
+        if (isFinishingSession) return
+        isFinishingSession = true
         val snapshotSession = latestSession
         val sessionId = snapshotSession?.id
         val snapshotWeight = latestWeight
@@ -483,7 +486,11 @@ fun ActiveExerciseScreen(
         val reachedTarget = effectiveTargetSets != null && newSetsCompleted >= effectiveTargetSets
         val hasNextInRoutine = nextRoutineExerciseName != null && (onAdvanceRoutine != null || onSessionFinished != null)
 
-        if (settings.autoUpdateExerciseWeight && exercise != null && exercise.weight != currentWeight) {
+        if (settings.autoUpdateExerciseWeight &&
+            exercise != null &&
+            (currentWeight > 0.0 || exercise.weight != null) &&
+            exercise.weight != currentWeight
+        ) {
             exerciseViewModel.update(exercise.copy(weight = currentWeight, updatedAt = now))
             AutoSyncManager.scheduleSync(context)
         }
@@ -546,12 +553,16 @@ fun ActiveExerciseScreen(
         sessionViewModel.update(updatedSession)
         WorkoutService.updateSession(context, updatedSession)
 
-        // Update persisted queue set progress so Page 2 stays in sync
-        persistedQueue?.let { q ->
-            if (q.activeIndex in q.items.indices && q.items[q.activeIndex].exerciseId == exerciseId) {
-                val mutable = q.items.toMutableList()
-                mutable[q.activeIndex] = mutable[q.activeIndex].copy(setsCompleted = newSetsCompleted)
-                scope.launch { queueStore.saveQueue(q.copy(items = mutable)) }
+        // Update persisted queue set progress atomically so HR stats are never overwritten
+        scope.launch {
+            queueStore.updateQueue { q ->
+                if (q.activeIndex in q.items.indices && q.items[q.activeIndex].exerciseId == exerciseId) {
+                    val mutable = q.items.toMutableList()
+                    mutable[q.activeIndex] = mutable[q.activeIndex].copy(setsCompleted = newSetsCompleted)
+                    q.copy(items = mutable)
+                } else {
+                    q
+                }
             }
         }
 
@@ -1142,13 +1153,13 @@ fun ActiveExerciseScreen(
                             },
                             onDrop = { showDropDialog = true },
                             onJumpToIndex = { index ->
-                                val q = persistedQueue ?: return@QueuePageContent
                                 if (onJumpToQueueIndex != null) {
                                     onJumpToQueueIndex(index, closeCurrentSessionForSwitch())
                                 } else {
-                                    val jumped = WorkoutQueueTransitions.jumpToIndex(q, index)
                                     scope.launch {
-                                        queueStore.saveQueue(jumped)
+                                        queueStore.updateQueue { current ->
+                                            WorkoutQueueTransitions.jumpToIndex(current, index)
+                                        }
                                         pagerState.animateScrollToPage(1)
                                     }
                                 }

@@ -113,7 +113,7 @@ object RoutineTextParser {
                     val weightMatch = weightWithUnitRegex.find(line)
                     val parsedWeight = weightMatch?.groupValues?.get(1)?.toDoubleOrNull()
                     val parsedUnit = weightMatch?.groupValues?.get(2)?.lowercase()?.let {
-                        if (it.startsWith("lb")) "lbs" else "kg"
+                        if (it.startsWith("lb")) "lb" else "kg"
                     }
                     val durationMatch = standaloneDurationRegex.find(line)
                     val durationToken = durationMatch?.groupValues?.get(1)?.replace(" ", "")
@@ -175,7 +175,7 @@ object RoutineTextParser {
         var weightUnit = "kg"
         weightWithUnitRegex.find(working)?.let { match ->
             weight = match.groupValues[1].toDoubleOrNull()
-            weightUnit = if (match.groupValues[2].lowercase().startsWith("lb")) "lbs" else "kg"
+            weightUnit = if (match.groupValues[2].lowercase().startsWith("lb")) "lb" else "kg"
             working = working.removeRange(match.range)
         }
 
@@ -281,7 +281,7 @@ object RoutineTextParser {
     fun guessGroupFromName(name: String): ExerciseGroup {
         val lower = name.lowercase()
         val legsRegex = Regex("""\b(squats?|legs?|lunges?|calf|calves|hamstrings?|quads?|glutes?|rdl|hip thrust|deadlifts?)\b""")
-        val cardioRegex = Regex("""\b(run|running|cardio|bike|biking|cycling|row|rowing|treadmill|elliptical|swim|swimming|walk|walking|stair\s*climber|jump\s*rope)\b""")
+        val cardioRegex = Regex("""\b(run|running|cardio|bike|biking|cycling|rowing|rower|row\s*machine|treadmill|elliptical|swim|swimming|walk|walking|stair\s*climber|jump\s*rope)\b""")
         val coreRegex = Regex("""\b(planks?|crunch|crunches|sit-?ups?|core|abs?|ab\s*wheel|russian\s*twist|hollow\s*hold)\b""")
         return when {
             legsRegex.containsMatchIn(lower) -> ExerciseGroup.LEGS

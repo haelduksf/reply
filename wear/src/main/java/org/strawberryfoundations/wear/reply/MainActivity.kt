@@ -421,9 +421,9 @@ fun MainView(
                                                         targetSets = item.targetSets
                                                     ) { sessionId ->
                                                         scope.launch {
-                                                            queueStore.saveQueue(
-                                                                WorkoutQueueTransitions.attachSessionId(q, sessionId)
-                                                            )
+                                                            queueStore.updateQueue { current ->
+                                                                WorkoutQueueTransitions.attachSessionId(current, sessionId)
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -448,9 +448,9 @@ fun MainView(
                                                 targetSets = first.targetSets
                                             ) { sessionId ->
                                                 scope.launch {
-                                                    queueStore.saveQueue(
-                                                        WorkoutQueueTransitions.attachSessionId(queue, sessionId)
-                                                    )
+                                                    queueStore.updateQueue { current ->
+                                                        WorkoutQueueTransitions.attachSessionId(current, sessionId)
+                                                    }
                                                 }
                                             }
                                         }
@@ -501,9 +501,9 @@ fun MainView(
                         scope.launch { queueStore.saveQueue(singleQueue) }
                         launchExerciseSession(exerciseToStart.id) { sessionId ->
                             scope.launch {
-                                queueStore.saveQueue(
-                                    WorkoutQueueTransitions.attachSessionId(singleQueue, sessionId)
-                                )
+                                queueStore.updateQueue { current ->
+                                    WorkoutQueueTransitions.attachSessionId(current, sessionId)
+                                }
                             }
                         }
                     },
@@ -593,7 +593,11 @@ fun MainView(
                             val updated = WorkoutQueueTransitions.deferCurrent(queue)
                             val nextItem = updated?.activeItem
                             if (updated != null && nextItem != null) {
-                                scope.launch { queueStore.saveQueue(updated) }
+                                scope.launch {
+                                    queueStore.updateQueue { current ->
+                                        WorkoutQueueTransitions.deferCurrent(current) ?: updated
+                                    }
+                                }
                                 launchExerciseSession(
                                     exerciseId = nextItem.exerciseId,
                                     planId = updated.planId,
@@ -601,9 +605,9 @@ fun MainView(
                                     previousSession = closedSession
                                 ) { sessionId ->
                                     scope.launch {
-                                        queueStore.saveQueue(
-                                            WorkoutQueueTransitions.attachSessionId(updated, sessionId)
-                                        )
+                                        queueStore.updateQueue { current ->
+                                            WorkoutQueueTransitions.attachSessionId(current, sessionId)
+                                        }
                                     }
                                 }
                             }
@@ -618,7 +622,11 @@ fun MainView(
                             }
                             finishedSessionsForRun = updatedRun
                             val updated = WorkoutQueueTransitions.dropCurrent(queue)
-                            scope.launch { queueStore.saveQueue(updated) }
+                            scope.launch {
+                                queueStore.updateQueue { current ->
+                                    WorkoutQueueTransitions.dropCurrent(current)
+                                }
+                            }
                             val nextItem = updated.activeItem?.takeIf { updated.hasRemainingWork }
                             if (nextItem != null) {
                                 launchExerciseSession(
@@ -628,9 +636,9 @@ fun MainView(
                                     previousSession = closedSession
                                 ) { sessionId ->
                                     scope.launch {
-                                        queueStore.saveQueue(
-                                            WorkoutQueueTransitions.attachSessionId(updated, sessionId)
-                                        )
+                                        queueStore.updateQueue { current ->
+                                            WorkoutQueueTransitions.attachSessionId(current, sessionId)
+                                        }
                                     }
                                 }
                             } else {
@@ -652,7 +660,11 @@ fun MainView(
                             val jumped = WorkoutQueueTransitions.jumpToIndex(queue, targetIndex)
                             val targetItem = jumped.activeItem
                             if (targetItem != null && jumped.activeIndex != queue.activeIndex) {
-                                scope.launch { queueStore.saveQueue(jumped) }
+                                scope.launch {
+                                    queueStore.updateQueue { current ->
+                                        WorkoutQueueTransitions.jumpToIndex(current, targetIndex)
+                                    }
+                                }
                                 launchExerciseSession(
                                     exerciseId = targetItem.exerciseId,
                                     planId = jumped.planId,
@@ -660,9 +672,9 @@ fun MainView(
                                     previousSession = closedSession
                                 ) { sessionId ->
                                     scope.launch {
-                                        queueStore.saveQueue(
-                                            WorkoutQueueTransitions.attachSessionId(jumped, sessionId)
-                                        )
+                                        queueStore.updateQueue { current ->
+                                            WorkoutQueueTransitions.attachSessionId(current, sessionId)
+                                        }
                                     }
                                 }
                             }
@@ -673,17 +685,21 @@ fun MainView(
                         finishedSessionsForRun = updatedRun
                         val fallbackName = trainings.firstOrNull { it.id == exerciseId }?.name ?: "Workout"
                         if (advanceToNext && nextQueueItem != null && queue != null) {
-                            val nextIdx = queue.items.indexOfFirst { it.queueItemId == nextQueueItem.queueItemId }
-                            val updatedQueue = if (nextIdx >= 0 && queue.activeIndex in queue.items.indices) {
-                                val mutable = queue.items.toMutableList()
-                                mutable[queue.activeIndex] = mutable[queue.activeIndex].copy(
-                                    status = if (completedSession.setsCompleted > 0) QueuedExerciseStatus.COMPLETED else QueuedExerciseStatus.DROPPED,
-                                    setsCompleted = completedSession.setsCompleted
-                                )
-                                mutable[nextIdx] = mutable[nextIdx].copy(status = QueuedExerciseStatus.ACTIVE)
-                                queue.copy(items = mutable, activeIndex = nextIdx)
-                            } else queue
-                            scope.launch { queueStore.saveQueue(updatedQueue) }
+                            val targetQueueItemId = nextQueueItem.queueItemId
+                            scope.launch {
+                                queueStore.updateQueue { current ->
+                                    val nextIdx = current.items.indexOfFirst { it.queueItemId == targetQueueItemId }
+                                    if (nextIdx >= 0 && current.activeIndex in current.items.indices) {
+                                        val mutable = current.items.toMutableList()
+                                        mutable[current.activeIndex] = mutable[current.activeIndex].copy(
+                                            status = if (completedSession.setsCompleted > 0) QueuedExerciseStatus.COMPLETED else QueuedExerciseStatus.DROPPED,
+                                            setsCompleted = completedSession.setsCompleted
+                                        )
+                                        mutable[nextIdx] = mutable[nextIdx].copy(status = QueuedExerciseStatus.ACTIVE)
+                                        current.copy(items = mutable, activeIndex = nextIdx)
+                                    } else current
+                                }
+                            }
                             launchExerciseSession(
                                 exerciseId = nextQueueItem.exerciseId,
                                 planId = queue.planId,
@@ -691,14 +707,16 @@ fun MainView(
                                 previousSession = completedSession
                             ) { sessionId ->
                                 scope.launch {
-                                    queueStore.saveQueue(
-                                        WorkoutQueueTransitions.attachSessionId(updatedQueue, sessionId)
-                                    )
+                                    queueStore.updateQueue { current ->
+                                        WorkoutQueueTransitions.attachSessionId(current, sessionId)
+                                    }
                                 }
                             }
                         } else {
-                            val allDone = queue?.items?.all {
-                                it.exerciseId == exerciseId || it.status == QueuedExerciseStatus.COMPLETED
+                            val allDone = queue?.let { q ->
+                                q.items.withIndex().all { (idx, item) ->
+                                    idx == q.activeIndex || item.status == QueuedExerciseStatus.COMPLETED
+                                }
                             } ?: true
                             finishRunAndShowSummary(
                                 sessions = updatedRun,
@@ -717,12 +735,7 @@ fun MainView(
 
             // Navigation Route: recentWorkouts
             composable(route = "recentWorkouts") {
-                RecentWorkoutsScreen(
-                    onOpenSummary = { summary ->
-                        pendingSummary = summary
-                        navController.navigate("workoutSummary")
-                    }
-                )
+                RecentWorkoutsScreen()
             }
 
             // Navigation Route: workoutSummary
